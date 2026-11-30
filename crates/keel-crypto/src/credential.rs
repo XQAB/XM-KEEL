@@ -3,18 +3,12 @@
 //! open there, as the key is derived from this phone's serial number.
 //!
 //! What this does not protect against is someone holding this phone: they can
-//! run the same code. The key is not in the TEE, because a recovery cannot ask
-//! the secure world to wrap a secret it has never seen.
-//!
-//! TODO: the key is the serial number the phone reports, which is readable and
-//! shared by every phone of the same model line, so the seal is a marking, not
-//! a boundary. The stronger thing this phone can offer is the keybox the
-//! weaver trusted environment already holds: the vendor service that answers
-//! on this phone (see bixi_extra/weaver-nxp.xml) can seal and unseal without
-//! ever handing the key out, and it is there in recovery because this fork
-//! starts it. Moving this file onto that is a change of its own, with the
-//! plaintext credential already stored on phones that ran 1.0.0 to carry
-//! forward - see the issue this line points at.
+//! read the serial number and run the same code. The weaver this phone starts
+//! cannot help - its interface only reads a value for a key the caller
+//! already has (see `weaver.rs`), so a key made from the serial is the best a
+//! recovery can do without asking for the lock credential itself. The
+//! assessment and the way out are in `docs/credential-hardening.md`: keep
+//! nothing by default, and say plainly what the file holds before keeping it.
 
 use aes_gcm::aead::{Aead, KeyInit, OsRng};
 use aes_gcm::aead::rand_core::RngCore;
