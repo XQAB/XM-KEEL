@@ -3013,7 +3013,20 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                                 }
                                 Err(e) => keel_sys::kmsg(&format!("the password that opened the data partition was not kept: {e:#}"))?,
                             }
+                } else if opened && credential::present() {
+                    // A phone that once kept the password but no longer
+                    // asks to keeps nothing: take the file away now that
+                    // the data partition has opened without it wanted.
+                    match credential::forget() {
+                        Ok(true) => {
+                            keel_sys::kmsg("the kept credential was taken away")?;
+                            app.set_credential_kept(false);
+                            app.set_credential_at(None);
                         }
+                        Ok(false) => {}
+                        Err(e) => keel_sys::kmsg(&format!("the kept credential was not taken away: {e:#}"))?,
+                    }
+                }
                     }
                 }
                 decrypt::Ended::Unlocked(Err(why)) => {
