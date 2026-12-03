@@ -1,5 +1,11 @@
 # XM KEEL for bixi · 1.1.1
 
+## 未发布
+
+- **锁屏密码不再默认落盘（issue #1 落地版）**：`remember_credential` 本来就默认 `false`，这一版补上两件事——设置页打开这个开关时不再直接翻转，而是先出一段三语说明（文件在哪、密钥由序列号派生、换机打不开但拿到本机能打开）加一条滑动确认轨；以及解开 /data 之后，如果开关是关的但 `/metadata/keel/credential` 还留着，自动删除并打一行 kmsg `the kept credential was taken away`，覆盖此前开过开关的机器。
+- `crates/keel-crypto/src/credential.rs` 的顶部注释改成实话：本机的 weaver 只提供 `open`/`config`/`read`，不能封存新密钥，序列号派生是 recovery 能做到的上限。评估与三条路线见 `docs/credential-hardening.md`；`docs/bixi-porting.md` §6 从「待加固」改为「已加固：默认不落盘」。
+- ⏳ 真机四条（开关关必输密码且无文件 / 开关开存一次重启不再问 / 关开关文件立即消失 / 升级路径第一次解开后文件消失）尚未跑，需要给测试机设锁屏密码。
+
 > 机型：小米 MIX Flip 2（`bixi`，SM8750 / `sun`，Android 17，A/B + 动态分区，现役系统 `OS4.0.4.0.XOHCNXM`，出包基线 `OS4.0.4.0.XOHCNXM`）
 > 上游：[kirklin/skyward](https://github.com/kirklin/skyward)；本仓库：[`main`](https://github.com/XQAB/XM-KEEL)
 
