@@ -3103,6 +3103,20 @@ enum Press {
     Spent,
 }
 
+/// The first of the power key and volume down gone down, waiting for the
+/// other to take a screenshot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Chord {
+    /// The key that went down first.
+    key: Key,
+    /// When it went down.
+    at: u64,
+    /// Whether it has already done what it does alone, as the power key that
+    /// lit the dark panel has, so that it does not do it again when the wait
+    /// for the other key is over.
+    done: bool,
+}
+
 const TOAST_MS: u64 = 2000;
 /// How long a text field's cursor shows and then hides, as the stock
 /// fields blink it.
@@ -3529,8 +3543,8 @@ pub struct App {
     /// The button held down, and what holding it does.
     button: Option<(Key, Press)>,
     /// The first of the power key and volume down gone down, waiting for
-    /// the other to take a screenshot, and when it went down.
-    chord: Option<(Key, u64)>,
+    /// the other to take a screenshot.
+    chord: Option<Chord>,
     /// The page scrolling of its own accord, to show the control the keys
     /// moved to or to fold its search bar whole or not at all: where it
     /// comes to rest, and the spring taking it there.
@@ -3839,7 +3853,7 @@ impl App {
             _ => None,
         };
         let blink = self.blink_at(now).filter(|_| self.display_on).map(|(_, next)| next);
-        let chord = self.chord.map(|(_, at)| at + CHORD_MS);
+        let chord = self.chord.map(|w| w.at + CHORD_MS);
         [self.toast.as_ref().map(|t| t.1), easing, self.idle_due(), held, repeat, blink, darkens, chord].into_iter().flatten().min()
     }
 
@@ -3883,7 +3897,7 @@ impl App {
         let mut fx = Vec::new();
         // The key waiting for its partner in a screenshot, left alone long
         // enough, does what it does alone.
-        if self.chord.is_some_and(|(_, at)| now >= at + CHORD_MS) {
+        if self.chord.is_some_and(|w| now >= w.at + CHORD_MS) {
             fx.extend(self.let_chord_go(now));
         }
         // An entry of the file manager held long enough, under a finger or
@@ -8120,16 +8134,23 @@ impl App {
     /// volume down together take a screenshot instead: whichever of the two
     /// goes down first waits [`CHORD_MS`] for the other, or until it is let
     /// go, and then does what it does alone, as pressed when it went down.
+    /// The power key that lights a dark panel waits too, doing only what it
+    /// does alone once the wait is over.
     pub fn key(&mut self, key: Key, now: u64) -> Vec<Effect> {
         // Any button stops a gliding page, and brings a sliding one to rest.
         self.fling = None;
         self.end_turn();
-        if let Some((first, at)) = self.chord {
-            if matches!((first, key), (Key::Power, Key::VolumeDown) | (Key::VolumeDown, Key::Power)) && now < at + CHORD_MS {
+        if let Some(w) = self.chord {
+            if matches!((w.key, key), (Key::Power, Key::VolumeDown) | (Key::VolumeDown, Key::Power)) && now < w.at + CHORD_MS {
                 return self.screenshot(key, now);
             }
         }
         let mut fx = self.let_chord_go(now);
+        // Either key of the pair goes down waiting for the other, even where
+        // it does what it does alone at once, as the power key that lights a
+        // dark panel does: the other one coming within the window still takes
+        // the picture.
+        let waits = matches!(key, Key::Power | Key::VolumeDown);
         if !self.display_on {
             // The power key lights the dark panel, and does only that, as on
             // the phone's own system; the other keys leave it dark. The owner
@@ -8138,6 +8159,7 @@ impl App {
             if key == Key::Power {
                 self.wake(now);
                 self.owner_awake = true;
+                self.chord = Some(Chord { key, at: now, done: true });
             }
             self.button = Some((key, Press::Spent));
             return fx;
@@ -8146,6 +8168,9 @@ impl App {
         // page, and does nothing else.
         if key != Key::Power && self.charge_shown() {
             self.dismiss_charging(now);
+            if waits {
+                self.chord = Some(Chord { key, at: now, done: true });
+            }
             self.button = Some((key, Press::Spent));
             return fx;
         }
@@ -8153,12 +8178,15 @@ impl App {
         // a power press meant to wake it does not turn it back off.
         if self.just_woke(now) {
             self.stir(now);
+            if waits {
+                self.chord = Some(Chord { key, at: now, done: true });
+            }
             self.button = Some((key, Press::Spent));
             return fx;
         }
         self.stir(now);
-        if matches!(key, Key::Power | Key::VolumeDown) {
-            self.chord = Some((key, now));
+        if waits {
+            self.chord = Some(Chord { key, at: now, done: false });
             return fx;
         }
         fx.extend(self.key_down(key, now, now));
@@ -8181,11 +8209,12 @@ impl App {
     }
 
     /// The key waiting for its partner in a screenshot does what it does
-    /// alone `now`, as pressed when it went down.
+    /// alone `now`, as pressed when it went down, unless it has done it
+    /// already.
     fn let_chord_go(&mut self, now: u64) -> Vec<Effect> {
         match self.chord.take() {
-            Some((key, at)) => self.key_down(key, at, now),
-            None => Vec::new(),
+            Some(Chord { key, at, done: false }) => self.key_down(key, at, now),
+            _ => Vec::new(),
         }
     }
 
@@ -8235,7 +8264,7 @@ impl App {
     /// it does alone.
     pub fn key_up(&mut self, key: Key, now: u64) -> Vec<Effect> {
         let mut fx = match self.chord {
-            Some((first, _)) if first == key => self.let_chord_go(now),
+            Some(w) if w.key == key => self.let_chord_go(now),
             _ => Vec::new(),
         };
         let Some((down, press)) = self.button else { return fx };
@@ -13335,6 +13364,49 @@ mod tests {
         app.data_waiting(None);
         app.key(Key::Power, 3000);
         assert_eq!(app.key(Key::VolumeDown, 3010), vec![Effect::Screenshot { storage: true }]);
+    }
+
+    #[test]
+    fn the_power_key_and_volume_down_from_the_dark_take_a_screenshot() {
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.vibrate = true;
+        app.tick(0);
+        assert!(app.tick(OFF).is_empty());
+        assert!(!app.display_on(), "left alone the panel went dark");
+        assert!(app.key(Key::Power, OFF + 10).is_empty());
+        assert!(app.display_on(), "the power key lit the panel");
+        assert_eq!(
+            app.key(Key::VolumeDown, OFF + 10 + CHORD_MS - 1),
+            vec![Effect::Haptic, Effect::Screenshot { storage: false }],
+            "and still waited for volume down"
+        );
+    }
+
+    #[test]
+    fn the_power_key_that_lit_the_panel_does_not_turn_it_off_again() {
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.tick(0);
+        assert!(app.tick(OFF).is_empty());
+        assert!(app.key(Key::Power, OFF + 10).is_empty());
+        assert!(app.display_on());
+        let _ = app.tick(OFF + 10 + CHORD_MS);
+        assert!(app.display_on(), "once its wait is over, nothing more comes of the press that lit it");
+    }
+
+    #[test]
+    fn a_key_pressed_inside_the_guard_still_waits_for_its_partner() {
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.vibrate = true;
+        app.tick(0);
+        app.woken_by_tap(1000);
+        // A key pressed just after the panel came back only keeps it awake,
+        // and waits for the other one all the same.
+        assert!(app.key(Key::VolumeDown, 1100).is_empty());
+        assert_eq!(
+            app.key(Key::Power, CHORD_MS - 1 + 1100),
+            vec![Effect::Haptic, Effect::Screenshot { storage: false }]
+        );
+        assert!(app.display_on());
     }
 
     #[test]
