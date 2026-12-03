@@ -1391,6 +1391,9 @@ pub enum Confirm {
     ForgetSystem,
     /// Install the system the installer holds with the room chosen.
     InstallSystem,
+    /// Keep the password that opens the data partition, once the row's ask
+    /// has been swiped to agree to it.
+    Remember,
 }
 
 /// What the wipe page erases: everything a factory reset erases, or any of
@@ -2344,6 +2347,9 @@ pub struct State {
     /// What opened the data partition once is kept on /metadata, sealed for
     /// this phone, and tried at the next start.
     pub remember_credential: bool,
+    /// Whether the page is asking, before the switch is turned on, to agree
+    /// to keeping the lock credential at all.
+    pub asking_remember: bool,
     /// Two taps on the dark screen wake it, rather than the power button
     /// alone. The panel is then left lit at no brightness instead of going
     /// off, so the phone no longer sleeps.
@@ -2576,6 +2582,7 @@ impl Default for State {
             recovery_partitions: false,
             keep_recovery: true,
             remember_credential: false,
+            asking_remember: false,
             wake_by_tap: false,
             turned: false,
             covers: false,
@@ -6484,6 +6491,15 @@ impl App {
                 self.refresh();
                 return Vec::new();
             }
+            // Keeping the password is not a one-tap thing: the row asks
+            // first, and sliding the ask to its end is what turns it on.
+            // A second tap while it asks takes the ask away again.
+            Action::Toggle(Switch::RememberCredential) if !self.state.remember_credential => {
+                self.state.asking_remember = !self.state.asking_remember;
+                self.state.confirm = 0.0;
+                self.refresh();
+                return Vec::new();
+            }
             Action::Toggle(switch) => {
                 let on = match switch {
                     Switch::Vibrate => &mut self.state.vibrate,
@@ -8403,6 +8419,13 @@ impl App {
                     self.state.install = Install::Systeming { name: choice.name.clone(), stage: None };
                     self.refresh();
                 }
+            }
+            Confirm::Remember => {
+                self.state.asking_remember = false;
+                self.state.remember_credential = true;
+                self.state.confirm = 0.0;
+                fx.push(Effect::RememberCredential(true));
+                self.refresh();
             }
         }
         fx

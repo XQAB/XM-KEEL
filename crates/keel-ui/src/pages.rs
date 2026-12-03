@@ -152,6 +152,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::RemoveSystem => (["滑动以删除", "滑動以刪除", "Slide to remove"], true),
         Confirm::ForgetSystem => (["滑动以清理", "滑動以清理", "Slide to take it back"], true),
         Confirm::InstallSystem => (INSTALL, false),
+        Confirm::Remember => (["滑动以保存", "滑動以儲存", "Slide to keep"], false),
     };
     (s.lang.pick(label), danger)
 }
@@ -514,6 +515,13 @@ pub fn settings(cx: &Ctx) -> Frame {
         under = drop.bottom;
     }
     y = widgets::footnote(&mut c, t, f, under, l.pick(REMEMBER_NOTE));
+    if s.asking_remember {
+        y = widgets::footnote(&mut c, t, f, y, l.pick(REMEMBER_ASK));
+        let (label, danger) = confirm_label(Confirm::Remember, cx.state);
+        let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
+        out.push(Hit { rect: track, action: Action::Confirm(Confirm::Remember) });
+        y = track.y + track.h;
+    }
     y = widgets::section(&mut c, t, f, y, l.pick(["调试", "偵錯", "Debugging"]));
     let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(TERMINAL)).icon(SLATE, Icon::Terminal)]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
@@ -2442,6 +2450,11 @@ const REMEMBER_NOTE: Text = [
     "开启后，成功解开 data 分区时输入的那个密码会被加密保存，下次进入 recovery 自动尝试。它用 AES-GCM 加密，密钥由本机序列号派生，存在 /metadata/keel/credential，不写进设置文件：把文件拷到别的手机解不开，关掉开关就删除。\n\n但密钥不在 TEE 里（recovery 没法让安全世界封装一个它没见过的密钥），所以它防得住「把文件拷走」，防不住拿着这台手机的人——对方可以运行同样的代码。这也是它默认关闭的原因。",
     "開啟後，成功解開 data 分割區時輸入的那個密碼會被加密保存，下次進入 recovery 自動嘗試。它用 AES-GCM 加密，金鑰由本機序號衍生，存在 /metadata/keel/credential，不寫進設定檔：把檔案拷到別的手機解不開，關掉開關就刪除。\n\n但金鑰不在 TEE 裡（recovery 沒辦法讓安全世界封裝一個它沒見過的金鑰），所以它防得住「把檔案拷走」，防不住拿著這台手機的人——對方可以執行同樣的程式。這也是它預設關閉的原因。",
     "When on, the password that opened the data partition is kept sealed, and tried again at the next start. It is sealed with AES-GCM under a key derived from this phone's serial number, kept at /metadata/keel/credential and never in the settings file: copied to another phone it does not open, and turning the switch off deletes it.\n\nThe key is not in the TEE, though — a recovery cannot have the secure world wrap a key it has never seen — so it keeps the file from being carried off, not the phone out of someone's hands, who can run the same code. That is why it ships off.",
+];
+const REMEMBER_ASK: Text = [
+    "把锁屏密码保存在 /metadata/keel/credential：文件用这台手机的序列号派生的密钥加密，换一台手机打不开。但拿到这台手机的人能打开——这不是 TEE 级的保护。确定要保存吗？",
+    "把鎖屏密碼保存在 /metadata/keel/credential：檔案用這台手機的序號衍生的密鑰加密，換一台手機打不開。但拿到這台手機的人能打開——這不是 TEE 級的保護。確定要儲存嗎？",
+    "Save the lock credential at /metadata/keel/credential: the file is sealed with a key derived from this phone's serial number, so it will not open on another phone. Anyone holding this phone can open it, though — this is not the TEE no one can reach from a recovery. Keep it?",
 ];
 const IMAGES: Text = ["分区镜像", "分割區鏡像", "Partition images"];
 const WAKE_BY_TAP: Text = ["双击亮屏", "雙擊亮屏", "Wake on two taps"];
