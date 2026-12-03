@@ -2937,6 +2937,23 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                     }
                     closed = opening.closed;
                     show_closed(&mut app, &closed)?;
+                    // A password kept by an older build outlives the switch
+                    // that asked for it: the partition is open, the switch
+                    // says nothing is to be kept, so what was kept goes now
+                    // rather than waiting for an unlock nobody needs.
+                    if !app.state.remember_credential && credential::present() {
+                        match credential::forget() {
+                            Ok(true) => {
+                                keel_sys::kmsg("the kept credential was taken away")?;
+                                app.set_credential_kept(false);
+                                app.set_credential_at(None);
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                keel_sys::kmsg(&format!("the kept credential was not taken away: {e:#}"))?;
+                            }
+                        }
+                    }
                     // A password kept from an earlier start is tried before
                     // the page asks for one, where a user's files are still
                     // closed and there is one to try.
