@@ -64,13 +64,20 @@ pub fn load() -> Result<Vec<u8>> {
 /// Take the file away, as the switch being turned off asks. Says whether
 /// there was one.
 pub fn forget() -> Result<bool> {
-    with_metadata(|| match fs::remove_file(FILE) {
-        Ok(()) => {
-            File::open(FOLDER).and_then(|folder| folder.sync_all()).with_context(|| format!("write {FOLDER}"))?;
-            Ok(true)
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e).with_context(|| format!("remove {FILE}")),
+    with_metadata(|| {
+        keel_vab::metadata_writable(true)?;
+        let took = match fs::remove_file(FILE) {
+            Ok(()) => {
+                File::open(FOLDER).and_then(|folder| folder.sync_all()).with_context(|| format!("write {FOLDER}"))?;
+                Ok(true)
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e).with_context(|| format!("remove {FILE}")),
+        };
+        let back = keel_vab::metadata_writable(false);
+        let took = took?;
+        back?;
+        Ok(took)
     })
 }
 
