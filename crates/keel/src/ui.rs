@@ -3249,10 +3249,16 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                         }
                     }
                     // The panel shows the last frame drawn, which is what is
-                    // saved; one that cannot be is the page's to report.
+                    // saved: the cover's own canvas while the pages are on the
+                    // cover of a phone that folds, the phone's own otherwise.
+                    // One that cannot be saved is the page's to report.
                     Effect::Screenshot { storage } => {
                         let t0 = Instant::now();
-                        let saved = save_screenshot(&screen, storage, app.state.time_zone).map_err(|e| format!("{e:#}"));
+                        let frame = match (on_cover, cover_screen.as_ref()) {
+                            (true, Some(canvas)) => canvas,
+                            _ => &screen,
+                        };
+                        let saved = save_screenshot(frame, storage, app.state.time_zone).map_err(|e| format!("{e:#}"));
                         eprintln!("screenshot {saved:?} in {} ms", t0.elapsed().as_millis());
                         app.screenshot_saved(saved, now);
                     }
